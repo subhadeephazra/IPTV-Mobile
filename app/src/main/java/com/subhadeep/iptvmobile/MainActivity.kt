@@ -1,6 +1,7 @@
 package com.subhadeep.iptvmobile
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
@@ -9,6 +10,7 @@ import android.widget.FrameLayout
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -22,7 +24,7 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 
-private const val PLAYLIST_URL = "https://raw.githubusercontent.com/subhadeephazra/India-Global-IPTV/main/master.m3u"
+private const val DEFAULT_PLAYLIST_URL = "https://raw.githubusercontent.com/subhadeephazra/India-Global-IPTV/main/master.m3u"
 
 data class Channel(
     val name: String,
@@ -37,6 +39,9 @@ class MainActivity : Activity() {
     private val channels = mutableListOf<Channel>()
     private var selectedLanguage = "Odia"
     private var selectedCategory = "All"
+    private val selectedLanguages = linkedSetOf("Odia", "Bengali", "Hindi")
+    private val selectedCategories = linkedSetOf("News", "Entertainment", "Devotional", "Music", "Cartoons", "Other")
+    private var playlistUrl = DEFAULT_PLAYLIST_URL
     private var player: ExoPlayer? = null
     private lateinit var root: LinearLayout
     private lateinit var channelList: LinearLayout
@@ -49,13 +54,14 @@ class MainActivity : Activity() {
     private lateinit var languageBar: LinearLayout
     private lateinit var categoryBar: LinearLayout
 
-    private val categories = listOf("All", "News", "Entertainment", "Devotional", "Music")
+    private val categories = listOf("News", "Entertainment", "Devotional", "Music", "Cartoons", "Other")
     private val languages = listOf("Odia", "Bengali", "Hindi")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(12, 15, 24)
         window.navigationBarColor = Color.rgb(12, 15, 24)
+        loadPreferences()
         buildScreen()
         loadPlaylist()
     }
@@ -85,10 +91,16 @@ class MainActivity : Activity() {
             setOnClickListener { loadPlaylist() }
         }
         header.addView(refresh)
+        val settings = Button(this).apply {
+            text = "Settings"
+            isAllCaps = false
+            setOnClickListener { showSettings() }
+        }
+        header.addView(settings)
         root.addView(header)
 
         val subtitle = TextView(this).apply {
-            text = "Odia  •  Bengali  •  Hindi"
+            text = "Your channels, your preferences"
             textSize = 13f
             setTextColor(Color.LTGRAY)
         }
@@ -171,7 +183,7 @@ class MainActivity : Activity() {
 
     private fun renderFilters() {
         languageBar.removeAllViews()
-        languages.forEach { lang ->
+        languages.filter { selectedLanguages.contains(it) }.forEach { lang ->
             languageBar.addView(filterButton(lang, selectedLanguage == lang) {
                 selectedLanguage = lang
                 renderFilters()
@@ -179,7 +191,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
         }
         categoryBar.removeAllViews()
-        categories.forEach { category ->
+        (listOf("All") + categories.filter { selectedCategories.contains(it) }).forEach { category ->
             categoryBar.addView(filterButton(category, selectedCategory == category) {
                 selectedCategory = category
                 renderFilters()
@@ -201,11 +213,91 @@ class MainActivity : Activity() {
             stateListAnimator = null
         }
 
+
+    private fun loadPreferences() {
+        val prefs = getSharedPreferences("iptv_mobile_settings", MODE_PRIVATE)
+        playlistUrl = prefs.getString("playlist_url", DEFAULT_PLAYLIST_URL) ?: DEFAULT_PLAYLIST_URL
+        selectedLanguages.clear()
+        selectedLanguages.addAll(prefs.getStringSet("selected_languages", setOf("Odia", "Bengali", "Hindi")) ?: setOf("Odia", "Bengali", "Hindi"))
+        selectedCategories.clear()
+        selectedCategories.addAll(prefs.getStringSet("selected_categories", setOf("News", "Entertainment", "Devotional", "Music", "Cartoons", "Other")) ?: setOf("News", "Entertainment", "Devotional", "Music", "Cartoons", "Other"))
+        if (selectedLanguages.isEmpty()) selectedLanguages.add("Odia")
+        if (selectedCategories.isEmpty()) selectedCategories.addAll(categories)
+        if (!selectedLanguages.contains(selectedLanguage)) selectedLanguage = selectedLanguages.first()
+    }
+
+    private fun showSettings() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val urlInput = EditText(this).apply {
+            setSingleLine(true)
+            hint = "Paste M3U playlist URL"
+            setText(playlistUrl)
+            textSize = 14f
+        }
+        panel.addView(TextView(this).apply { text = "Playlist URL"; textSize = 14f })
+        panel.addView(urlInput)
+        panel.addView(TextView(this).apply {
+            text = "Languages to show"
+            textSize = 14f
+            setPadding(0, dp(14), 0, dp(4))
+        })
+        val languageChecks = languages.associateWith { lang ->
+            CheckBox(this).apply { text = lang; isChecked = selectedLanguages.contains(lang) }
+        }
+        languageChecks.values.forEach { panel.addView(it) }
+        panel.addView(TextView(this).apply {
+            text = "Categories to show"
+            textSize = 14f
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        val categoryChecks = categories.associateWith { category ->
+            CheckBox(this).apply { text = category; isChecked = selectedCategories.contains(category) }
+        }
+        categoryChecks.values.forEach { panel.addView(it) }
+        val scroll = ScrollView(this).apply { addView(panel) }
+        AlertDialog.Builder(this)
+            .setTitle("Playlist & preferences")
+            .setView(scroll)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                val newUrl = urlInput.text.toString().trim()
+                val newLanguages = languageChecks.filterValues { it.isChecked }.keys
+                val newCategories = categoryChecks.filterValues { it.isChecked }.keys
+                if (newUrl.isBlank() || !(newUrl.startsWith("http://") || newUrl.startsWith("https://"))) {
+                    Toast.makeText(this, "Enter a valid playlist URL.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                if (newLanguages.isEmpty() || newCategories.isEmpty()) {
+                    Toast.makeText(this, "Select at least one language and one category.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                playlistUrl = newUrl
+                selectedLanguages.clear()
+                selectedLanguages.addAll(newLanguages)
+                selectedCategories.clear()
+                selectedCategories.addAll(newCategories)
+                if (!selectedLanguages.contains(selectedLanguage)) selectedLanguage = selectedLanguages.first()
+                selectedCategory = "All"
+                getSharedPreferences("iptv_mobile_settings", MODE_PRIVATE).edit()
+                    .putString("playlist_url", playlistUrl)
+                    .putStringSet("selected_languages", selectedLanguages.toSet())
+                    .putStringSet("selected_categories", selectedCategories.toSet())
+                    .apply()
+                renderFilters()
+                loadPlaylist()
+                Toast.makeText(this, "Preferences saved.", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
     private fun loadPlaylist() {
         status.text = "Loading playlist…"
         worker.execute {
             try {
-                val connection = (URL(PLAYLIST_URL).openConnection() as HttpURLConnection).apply {
+                val connection = (URL(playlistUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15000
                     readTimeout = 20000
                     setRequestProperty("User-Agent", "IPTV-Mobile/1.0")
@@ -246,9 +338,7 @@ class MainActivity : Activity() {
                 val streamUrl = line
                 val language = detectLanguage("$tvgLanguage $group $name $currentTvgId")
                 val category = detectCategory("$group $name")
-                if (language != null && category != null) {
-                    result.add(Channel(name, streamUrl, group, language, category))
-                }
+                result.add(Channel(name, streamUrl, group, language ?: "Other", category ?: "Other"))
             }
         }
         return result.distinctBy { it.url }
@@ -294,11 +384,12 @@ class MainActivity : Activity() {
     private fun detectCategory(raw: String): String? {
         val s = raw.lowercase(Locale.ROOT)
         return when {
+            listOf("cartoon", "kids", "children", "animation", "animated", "pogo", "nick", "discovery kids").any { s.contains(it) } -> "Cartoons"
             listOf("news", "समाचार", "ସମ୍ବାଦ", "খবর").any { s.contains(it) } -> "News"
             listOf("devotional", "spiritual", "bhakti", "religious", "ଆଧ୍ୟାତ୍ମିକ", "भक्ति").any { s.contains(it) } -> "Devotional"
             listOf("music", "songs", "song", "radio", "ଗୀତ", "সঙ্গীত").any { s.contains(it) } -> "Music"
             listOf("entertainment", "general", "movie", "movies", "serial", "entertain").any { s.contains(it) } -> "Entertainment"
-            else -> null
+            else -> "Other"
         }
     }
 
@@ -307,14 +398,14 @@ class MainActivity : Activity() {
         channelList.removeAllViews()
         val query = search.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val visible = channels.filter {
-            it.language == selectedLanguage &&
-                (selectedCategory == "All" || it.category == selectedCategory) &&
+            selectedLanguages.contains(it.language) &&
+                (selectedCategory == "All" || (selectedCategories.contains(it.category) && it.category == selectedCategory)) &&
                 (query.isBlank() || it.name.lowercase(Locale.ROOT).contains(query) || it.group.lowercase(Locale.ROOT).contains(query))
         }.sortedBy { it.name.lowercase(Locale.ROOT) }
-        status.text = "${visible.size} ${selectedLanguage} channels" + if (selectedCategory == "All") "" else " • $selectedCategory"
+        status.text = "${visible.size} channels • ${channels.size} fetched" + if (selectedCategory == "All") "" else " • $selectedCategory"
         if (visible.isEmpty()) {
             val empty = TextView(this).apply {
-                text = "No channels in this filter. Try another category or refresh the playlist."
+                text = "No channels in this filter. Check your saved language/category settings or playlist."
                 setTextColor(Color.LTGRAY)
                 textSize = 14f
                 setPadding(dp(8), dp(24), dp(8), dp(24))
