@@ -68,8 +68,7 @@ jobs:
           name: IPTV Mobile v1.0.10
           body: |
             IPTV Mobile v1.0.10 Android APK.
-
-Future app versions can be offered through the in-app update checker.
+            Future app versions can be offered through the in-app update checker.
             Install the APK on your Android device. You may need to allow installation from your browser or file manager.
           files: app/build/outputs/apk/debug/IPTV-Mobile.apk
           make_latest: true
