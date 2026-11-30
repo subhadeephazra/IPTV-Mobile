@@ -41,6 +41,10 @@ class MainActivity : Activity() {
     private var selectedCategory = "All"
     private val selectedLanguages = linkedSetOf("Odia", "Bengali", "Hindi")
     private val selectedCategories = linkedSetOf("News", "Entertainment", "Devotional", "Music", "Cartoons", "Other")
+    private val availableLanguages = mutableListOf<String>()
+    private val availableCategories = mutableListOf<String>()
+    private var hasSavedLanguageSelection = false
+    private var hasSavedCategorySelection = false
     private var playlistUrl = DEFAULT_PLAYLIST_URL
     private var player: ExoPlayer? = null
     private lateinit var root: LinearLayout
@@ -54,8 +58,6 @@ class MainActivity : Activity() {
     private lateinit var languageBar: LinearLayout
     private lateinit var categoryBar: LinearLayout
 
-    private val categories = listOf("News", "Entertainment", "Devotional", "Music", "Cartoons", "Other")
-    private val languages = listOf("Odia", "Bengali", "Hindi")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -183,7 +185,7 @@ class MainActivity : Activity() {
 
     private fun renderFilters() {
         languageBar.removeAllViews()
-        languages.filter { selectedLanguages.contains(it) }.forEach { lang ->
+        availableLanguages.filter { selectedLanguages.contains(it) }.forEach { lang ->
             languageBar.addView(filterButton(lang, selectedLanguage == lang) {
                 selectedLanguage = lang
                 saveCurrentFilters()
@@ -192,7 +194,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
         }
         categoryBar.removeAllViews()
-        (listOf("All") + categories.filter { selectedCategories.contains(it) }).forEach { category ->
+        (listOf("All") + availableCategories.filter { selectedCategories.contains(it) }).forEach { category ->
             categoryBar.addView(filterButton(category, selectedCategory == category) {
                 selectedCategory = category
                 saveCurrentFilters()
@@ -230,13 +232,12 @@ class MainActivity : Activity() {
         selectedLanguage = prefs.getString("current_language", "Odia") ?: "Odia"
         selectedCategory = prefs.getString("current_category", "All") ?: "All"
         selectedLanguages.clear()
-        selectedLanguages.addAll(prefs.getStringSet("selected_languages", setOf("Odia", "Bengali", "Hindi")) ?: setOf("Odia", "Bengali", "Hindi"))
+        hasSavedLanguageSelection = prefs.contains("selected_languages")
+        selectedLanguages.addAll(prefs.getStringSet("selected_languages", emptySet()) ?: emptySet())
         selectedCategories.clear()
-        selectedCategories.addAll(prefs.getStringSet("selected_categories", setOf("News", "Entertainment", "Devotional", "Music", "Cartoons", "Other")) ?: setOf("News", "Entertainment", "Devotional", "Music", "Cartoons", "Other"))
-        if (selectedLanguages.isEmpty()) selectedLanguages.add("Odia")
-        if (selectedCategories.isEmpty()) selectedCategories.addAll(categories)
-        if (!selectedLanguages.contains(selectedLanguage)) selectedLanguage = selectedLanguages.first()
-        if (selectedCategory != "All" && !selectedCategories.contains(selectedCategory)) selectedCategory = "All"
+        hasSavedCategorySelection = prefs.contains("selected_categories")
+        selectedCategories.addAll(prefs.getStringSet("selected_categories", emptySet()) ?: emptySet())
+
     }
 
     private fun showSettings() {
@@ -253,20 +254,20 @@ class MainActivity : Activity() {
         panel.addView(TextView(this).apply { text = "Playlist URL"; textSize = 14f })
         panel.addView(urlInput)
         panel.addView(TextView(this).apply {
-            text = "Languages to show"
+            text = "Languages available in playlist"
             textSize = 14f
             setPadding(0, dp(14), 0, dp(4))
         })
-        val languageChecks = languages.associateWith { lang ->
+        val languageChecks = availableLanguages.associateWith { lang ->
             CheckBox(this).apply { text = lang; isChecked = selectedLanguages.contains(lang) }
         }
         languageChecks.values.forEach { panel.addView(it) }
         panel.addView(TextView(this).apply {
-            text = "Categories to show"
+            text = "Categories / groups available in playlist"
             textSize = 14f
             setPadding(0, dp(12), 0, dp(4))
         })
-        val categoryChecks = categories.associateWith { category ->
+        val categoryChecks = availableCategories.associateWith { category ->
             CheckBox(this).apply { text = category; isChecked = selectedCategories.contains(category) }
         }
         categoryChecks.values.forEach { panel.addView(it) }
@@ -294,6 +295,8 @@ class MainActivity : Activity() {
                 selectedCategories.addAll(newCategories)
                 if (!selectedLanguages.contains(selectedLanguage)) selectedLanguage = selectedLanguages.first()
                 selectedCategory = "All"
+                hasSavedLanguageSelection = true
+                hasSavedCategorySelection = true
                 saveCurrentFilters()
                 getSharedPreferences("iptv_mobile_settings", MODE_PRIVATE).edit()
                     .putString("playlist_url", playlistUrl)
@@ -322,6 +325,18 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     channels.clear()
                     channels.addAll(parsed)
+                    availableLanguages.clear()
+                    availableLanguages.addAll(parsed.map { it.language }.distinct().sortedBy { it.lowercase(Locale.ROOT) })
+                    availableCategories.clear()
+                    availableCategories.addAll(parsed.map { it.category }.distinct().sortedBy { it.lowercase(Locale.ROOT) })
+                    if (!hasSavedLanguageSelection) selectedLanguages.addAll(availableLanguages)
+                    if (!hasSavedCategorySelection) selectedCategories.addAll(availableCategories)
+                    selectedLanguages.retainAll(availableLanguages.toSet())
+                    selectedCategories.retainAll(availableCategories.toSet())
+                    if (selectedLanguages.isEmpty() && availableLanguages.isNotEmpty()) selectedLanguages.addAll(availableLanguages)
+                    if (!availableLanguages.contains(selectedLanguage)) selectedLanguage = selectedLanguages.firstOrNull() ?: availableLanguages.firstOrNull().orEmpty()
+                    if (selectedCategory != "All" && !availableCategories.contains(selectedCategory)) selectedCategory = "All"
+                    renderFilters()
                     status.text = if (parsed.isEmpty()) "No matching channels found. Check playlist groups and language labels." else "${parsed.size} channels available"
                     renderChannels()
                 }
@@ -350,53 +365,40 @@ class MainActivity : Activity() {
                 currentTvgId = tvgId
             } else if (line.isNotEmpty() && !line.startsWith("#")) {
                 val streamUrl = line
-                val language = detectLanguage("$tvgLanguage $group $name $currentTvgId")
-                val category = detectCategory("$group $name")
-                result.add(Channel(name, streamUrl, group, language ?: "Other", category ?: "Other"))
+                val language = detectLanguage(tvgLanguage, "$group $name $currentTvgId")
+                val category = group.trim().ifBlank { detectCategory(name) }
+                result.add(Channel(name, streamUrl, group, language, category))
             }
         }
         return result.distinctBy { it.url }
     }
 
-    private fun detectLanguage(raw: String): String? {
-        val s = raw.lowercase(Locale.ROOT)
-        // Explicit language metadata always takes priority.
+    private fun detectLanguage(metadata: String, fallbackText: String): String {
+        val explicit = metadata.trim()
+        if (explicit.isNotBlank()) {
+            return explicit.split(Regex("[,;/|]")).first().trim()
+                .replace(Regex("\\s+"), " ")
+                .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+        }
+        val s = fallbackText.lowercase(Locale.ROOT)
         when {
-            Regex("""\b(odia|oriya|ori)\b""").containsMatchIn(s) || s.contains("ଓଡ଼ିଆ") -> return "Odia"
-            Regex("""\b(bengali|bangla|ben)\b""").containsMatchIn(s) || s.contains("বাংলা") -> return "Bengali"
-            Regex("""\b(hindi|hin)\b""").containsMatchIn(s) || s.contains("हिंदी") -> return "Hindi"
+            Regex("""\\b(odia|oriya|ori)\\b""").containsMatchIn(s) || s.contains("ଓଡ଼ିଆ") -> return "Odia"
+            Regex("""\\b(bengali|bangla|ben)\\b""").containsMatchIn(s) || s.contains("বাংলা") -> return "Bengali"
+            Regex("""\\b(hindi|hin)\\b""").containsMatchIn(s) || s.contains("हिंदी") -> return "Hindi"
+            Regex("""\\b(english|eng)\\b""").containsMatchIn(s) -> return "English"
+            Regex("""\\b(tamil|tam)\\b""").containsMatchIn(s) -> return "Tamil"
+            Regex("""\\b(telugu|tel)\\b""").containsMatchIn(s) -> return "Telugu"
+            Regex("""\\b(malayalam|mal)\\b""").containsMatchIn(s) -> return "Malayalam"
+            Regex("""\\b(kannada|kan)\\b""").containsMatchIn(s) -> return "Kannada"
+            Regex("""\\b(marathi|mar)\\b""").containsMatchIn(s) -> return "Marathi"
+            Regex("""\\b(punjabi|pan)\\b""").containsMatchIn(s) -> return "Punjabi"
+            Regex("""\\b(gujarati|guj)\\b""").containsMatchIn(s) -> return "Gujarati"
         }
-
-        // The source M3U currently uses broad genre groups rather than language tags.
-        // Keep only channels whose language is identifiable from their channel ID/name.
-        val odia = listOf("argusnews", "kanaknews", "news18odia", "prameyanews7", "tarangmusic")
-        val bengali = listOf(
-            "akdcalcutta", "dbcnews.bd", "news21bangla", "newslivebangla",
-            "news18bangla", "zee24ghanta", "zillarbarta", "jalshamovies",
-            "moviebangla", "atnmusic.bd"
-        )
-        val hindi = listOf(
-            "hindikhabar", "naxatranewshindi", "aajkikhabar", "abpnews",
-            "bharatsamachar", "cnewsbharat", "ddnews", "firstindianews",
-            "goodnewstoday", "harkhabar", "indiatv", "indianews.in",
-            "news24.in", "newsnation", "news18india", "sudarshannews",
-            "zeenews", "anmolcinema", "b4umovies", "goldmines",
-            "sonyentertainmenttelevision", "starutsavmovies", "shubhcinematv",
-            "b4umusic", "dhoommusic", "musicindia", "yrfmusic",
-            "7xmusic", "steelbirdmusic", "visionbeats", "aastha",
-            "bhakti", "gyandarshan", "ishwarbhakti", "satsang",
-            "totalbhakti", "omshanti"
-        )
-        return when {
-            odia.any { s.contains(it) } -> "Odia"
-            bengali.any { s.contains(it) } -> "Bengali"
-            hindi.any { s.contains(it) } -> "Hindi"
-            else -> null
-        }
+        return "Unspecified"
     }
 
-    private fun detectCategory(raw: String): String? {
-        val s = raw.lowercase(Locale.ROOT)
+    private fun detectCategory(name: String): String {
+        val s = name.lowercase(Locale.ROOT)
         return when {
             listOf("cartoon", "kids", "children", "animation", "animated", "pogo", "nick", "discovery kids").any { s.contains(it) } -> "Cartoons"
             listOf("news", "समाचार", "ସମ୍ବାଦ", "খবর").any { s.contains(it) } -> "News"
