@@ -1,9 +1,11 @@
 package com.subhadeep.iptvmobile
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
+import android.widget.FrameLayout
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -39,6 +41,9 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var channelList: LinearLayout
     private lateinit var playerView: PlayerView
+    private lateinit var playerContainer: FrameLayout
+    private lateinit var fullscreenButton: Button
+    private var isFullscreen = false
     private lateinit var search: EditText
     private lateinit var status: TextView
     private lateinit var languageBar: LinearLayout
@@ -121,12 +126,31 @@ class MainActivity : Activity() {
         }
         root.addView(status)
 
-        playerView = PlayerView(this).apply {
-            useController = true
+        playerContainer = FrameLayout(this).apply {
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(-1, dp(220))
+            setBackgroundColor(Color.BLACK)
         }
-        root.addView(playerView)
+        playerView = PlayerView(this).apply {
+            useController = true
+            layoutParams = FrameLayout.LayoutParams(-1, -1)
+        }
+        playerContainer.addView(playerView)
+
+        fullscreenButton = Button(this).apply {
+            text = "⛶"
+            textSize = 22f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.argb(170, 20, 24, 34))
+            setOnClickListener { toggleFullscreen() }
+        }
+        val fullscreenParams = FrameLayout.LayoutParams(dp(52), dp(48), Gravity.END or Gravity.TOP).apply {
+            topMargin = dp(8)
+            marginEnd = dp(8)
+        }
+        playerContainer.addView(fullscreenButton, fullscreenParams)
+        root.addView(playerContainer)
 
         val scroll = ScrollView(this)
         channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -330,7 +354,7 @@ class MainActivity : Activity() {
                 player = ExoPlayer.Builder(this).build()
                 playerView.player = player
             }
-            playerView.visibility = View.VISIBLE
+            playerContainer.visibility = View.VISIBLE
             player?.setMediaItem(MediaItem.fromUri(channel.url))
             player?.prepare()
             player?.playWhenReady = true
@@ -341,12 +365,49 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun toggleFullscreen() {
+        if (!::playerContainer.isInitialized) return
+        isFullscreen = !isFullscreen
+        if (isFullscreen) {
+            root.childrenVisibilityExcept(playerContainer, View.GONE)
+            root.setPadding(0, 0, 0, 0)
+            playerContainer.layoutParams = LinearLayout.LayoutParams(-1, -1)
+            fullscreenButton.text = "✕"
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                )
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            root.setPadding(dp(16), dp(12), dp(16), dp(8))
+            playerContainer.layoutParams = LinearLayout.LayoutParams(-1, dp(220))
+            fullscreenButton.text = "⛶"
+            root.childrenVisibilityExcept(playerContainer, View.VISIBLE)
+            playerContainer.visibility = View.VISIBLE
+        }
+    }
+
+    private fun LinearLayout.childrenVisibilityExcept(exception: View, visibility: Int) {
+        for (index in 0 until childCount) {
+            val child = getChildAt(index)
+            if (child !== exception) child.visibility = visibility
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         player?.pause()
     }
 
     override fun onDestroy() {
+        if (isFullscreen) {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
         player?.release()
         player = null
         worker.shutdownNow()
