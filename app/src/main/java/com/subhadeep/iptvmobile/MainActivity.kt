@@ -210,7 +210,6 @@ class MainActivity : Activity() {
         var group = ""
         var tvgLanguage = ""
         var currentTvgId = ""
-        var nextUrl: String? = null
         for (raw in text.lineSequence()) {
             val line = raw.trim()
             if (line.startsWith("#EXTINF", true)) {
@@ -218,14 +217,13 @@ class MainActivity : Activity() {
                 group = Regex("""group-title=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
                 tvgLanguage = Regex("""tvg-language=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
                 val tvgId = Regex("""tvg-id=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
-                nextUrl = null
                 currentTvgId = tvgId
             } else if (line.isNotEmpty() && !line.startsWith("#")) {
-                nextUrl = line
+                val streamUrl = line
                 val language = detectLanguage("$tvgLanguage $group $name $currentTvgId")
                 val category = detectCategory("$group $name")
                 if (language != null && category != null) {
-                    result.add(Channel(name, nextUrl, group, language, category))
+                    result.add(Channel(name, streamUrl, group, language, category))
                 }
             }
         }
