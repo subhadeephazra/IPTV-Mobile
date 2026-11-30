@@ -402,17 +402,17 @@ class MainActivity : Activity() {
         }
         val s = fallbackText.lowercase(Locale.ROOT)
         when {
-            Regex("""\\b(odia|oriya|ori)\\b""").containsMatchIn(s) || s.contains("ଓଡ଼ିଆ") -> return "Odia"
-            Regex("""\\b(bengali|bangla|ben)\\b""").containsMatchIn(s) || s.contains("বাংলা") -> return "Bengali"
-            Regex("""\\b(hindi|hin)\\b""").containsMatchIn(s) || s.contains("हिंदी") -> return "Hindi"
-            Regex("""\\b(english|eng)\\b""").containsMatchIn(s) -> return "English"
-            Regex("""\\b(tamil|tam)\\b""").containsMatchIn(s) -> return "Tamil"
-            Regex("""\\b(telugu|tel)\\b""").containsMatchIn(s) -> return "Telugu"
-            Regex("""\\b(malayalam|mal)\\b""").containsMatchIn(s) -> return "Malayalam"
-            Regex("""\\b(kannada|kan)\\b""").containsMatchIn(s) -> return "Kannada"
-            Regex("""\\b(marathi|mar)\\b""").containsMatchIn(s) -> return "Marathi"
-            Regex("""\\b(punjabi|pan)\\b""").containsMatchIn(s) -> return "Punjabi"
-            Regex("""\\b(gujarati|guj)\\b""").containsMatchIn(s) -> return "Gujarati"
+            Regex("""\b(odia|oriya|ori)\b""").containsMatchIn(s) || s.contains("ଓଡ଼ିଆ") -> return "Odia"
+            Regex("""\b(bengali|bangla|ben)\b""").containsMatchIn(s) || s.contains("বাংলা") -> return "Bengali"
+            Regex("""\b(hindi|hin)\b""").containsMatchIn(s) || s.contains("हिंदी") -> return "Hindi"
+            Regex("""\b(english|eng)\b""").containsMatchIn(s) -> return "English"
+            Regex("""\b(tamil|tam)\b""").containsMatchIn(s) -> return "Tamil"
+            Regex("""\b(telugu|tel)\b""").containsMatchIn(s) -> return "Telugu"
+            Regex("""\b(malayalam|mal)\b""").containsMatchIn(s) -> return "Malayalam"
+            Regex("""\b(kannada|kan)\b""").containsMatchIn(s) -> return "Kannada"
+            Regex("""\b(marathi|mar)\b""").containsMatchIn(s) -> return "Marathi"
+            Regex("""\b(punjabi|pan)\b""").containsMatchIn(s) -> return "Punjabi"
+            Regex("""\b(gujarati|guj)\b""").containsMatchIn(s) -> return "Gujarati"
         }
         return "Unspecified"
     }
