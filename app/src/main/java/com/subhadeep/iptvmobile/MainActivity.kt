@@ -412,7 +412,7 @@ class MainActivity : Activity() {
         channelList.removeAllViews()
         val query = search.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val visible = channels.filter {
-            selectedLanguages.contains(it.language) &&
+            selectedLanguages.contains(it.language) && it.language == selectedLanguage &&
                 (selectedCategory == "All" || (selectedCategories.contains(it.category) && it.category == selectedCategory)) &&
                 (query.isBlank() || it.name.lowercase(Locale.ROOT).contains(query) || it.group.lowercase(Locale.ROOT).contains(query))
         }.sortedBy { it.name.lowercase(Locale.ROOT) }
