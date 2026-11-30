@@ -236,9 +236,9 @@ class MainActivity : Activity() {
         val s = raw.lowercase(Locale.ROOT)
         // Explicit language metadata always takes priority.
         when {
-            Regex("""\\b(odia|oriya|ori)\\b""").containsMatchIn(s) || s.contains("ଓଡ଼ିଆ") -> return "Odia"
-            Regex("""\\b(bengali|bangla|ben)\\b""").containsMatchIn(s) || s.contains("বাংলা") -> return "Bengali"
-            Regex("""\\b(hindi|hin)\\b""").containsMatchIn(s) || s.contains("हिंदी") -> return "Hindi"
+            Regex("""\b(odia|oriya|ori)\b""").containsMatchIn(s) || s.contains("ଓଡ଼ିଆ") -> return "Odia"
+            Regex("""\b(bengali|bangla|ben)\b""").containsMatchIn(s) || s.contains("বাংলা") -> return "Bengali"
+            Regex("""\b(hindi|hin)\b""").containsMatchIn(s) || s.contains("हिंदी") -> return "Hindi"
         }
 
         // The source M3U currently uses broad genre groups rather than language tags.
