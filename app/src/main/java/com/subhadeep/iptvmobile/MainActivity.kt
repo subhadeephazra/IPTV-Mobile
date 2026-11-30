@@ -294,7 +294,8 @@ class MainActivity : Activity() {
 
     private fun loadPreferences() {
         val prefs = getSharedPreferences("iptv_mobile_settings", MODE_PRIVATE)
-        playlistUrl = prefs.getString("playlist_url", DEFAULT_PLAYLIST_URL) ?: DEFAULT_PLAYLIST_URL
+        val savedPlaylistUrl = prefs.getString("playlist_url", DEFAULT_PLAYLIST_URL) ?: DEFAULT_PLAYLIST_URL
+        playlistUrl = if (savedPlaylistUrl == "https://iptv-org.github.io/iptv/index.m3u") DEFAULT_PLAYLIST_URL else savedPlaylistUrl
         selectedLanguage = prefs.getString("current_language", "Odia") ?: "Odia"
         selectedCategory = prefs.getString("current_category", "All") ?: "All"
         selectedLanguages.clear()
@@ -652,7 +653,7 @@ class MainActivity : Activity() {
 
 
     private fun versionParts(value: String): List<Int> =
-        Regex("""\\d+""").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
+        Regex("""\d+""").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
 
     private fun isNewerVersion(latest: String, current: String): Boolean {
         val a = versionParts(latest)
@@ -711,7 +712,7 @@ class MainActivity : Activity() {
     }
 
     private fun showUpdateAvailable(version: String, current: String, notes: String) {
-        val details = "Current version: $current\\nLatest version: $version\\n\\n" +
+        val details = "Current version: $current\nLatest version: $version\n\n" +
             (notes.ifBlank { "A newer version of IPTV Mobile is available." })
         AlertDialog.Builder(this)
             .setTitle("IPTV Mobile update available")
@@ -735,6 +736,8 @@ class MainActivity : Activity() {
 
     private fun downloadAndInstallUpdate(url: String, version: String) {
         if (updateDownloadRunning) return
+        pendingUpdateUrl = null
+        pendingUpdateVersion = null
         updateDownloadRunning = true
         loadingSpinner.visibility = View.VISIBLE
         loadingProgress.progress = 0
