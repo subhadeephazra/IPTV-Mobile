@@ -376,9 +376,29 @@ class MainActivity : Activity() {
     private fun detectLanguage(metadata: String, fallbackText: String): String {
         val explicit = metadata.trim()
         if (explicit.isNotBlank()) {
-            return explicit.split(Regex("[,;/|]")).first().trim()
-                .replace(Regex("\\s+"), " ")
-                .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+            val label = explicit.split(Regex("[,;/|]")).first().trim().lowercase(Locale.ROOT)
+            return when (label) {
+                "en" -> "English"
+                "or", "ori" -> "Odia"
+                "bn", "ben" -> "Bengali"
+                "hi", "hin" -> "Hindi"
+                "ta", "tam" -> "Tamil"
+                "te", "tel" -> "Telugu"
+                "ml", "mal" -> "Malayalam"
+                "kn", "kan" -> "Kannada"
+                "mr", "mar" -> "Marathi"
+                "pa", "pan" -> "Punjabi"
+                "gu", "guj" -> "Gujarati"
+                "ur" -> "Urdu"
+                "as" -> "Assamese"
+                "ne" -> "Nepali"
+                "es" -> "Spanish"
+                "fr" -> "French"
+                "ar" -> "Arabic"
+                else -> explicit.split(Regex("[,;/|]")).first().trim()
+                    .replace(Regex("\\s+"), " ")
+                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+            }
         }
         val s = fallbackText.lowercase(Locale.ROOT)
         when {
