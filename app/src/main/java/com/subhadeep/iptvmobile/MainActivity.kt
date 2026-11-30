@@ -209,6 +209,7 @@ class MainActivity : Activity() {
         var name = ""
         var group = ""
         var tvgLanguage = ""
+        var currentTvgId = ""
         var nextUrl: String? = null
         for (raw in text.lineSequence()) {
             val line = raw.trim()
@@ -216,10 +217,12 @@ class MainActivity : Activity() {
                 name = line.substringAfterLast(',', "").trim().ifBlank { "Unknown channel" }
                 group = Regex("""group-title=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
                 tvgLanguage = Regex("""tvg-language=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
+                val tvgId = Regex("""tvg-id=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
                 nextUrl = null
+                currentTvgId = tvgId
             } else if (line.isNotEmpty() && !line.startsWith("#")) {
                 nextUrl = line
-                val language = detectLanguage("$tvgLanguage $group $name")
+                val language = detectLanguage("$tvgLanguage $group $name $currentTvgId")
                 val category = detectCategory("$group $name")
                 if (language != null && category != null) {
                     result.add(Channel(name, nextUrl, group, language, category))
@@ -231,10 +234,37 @@ class MainActivity : Activity() {
 
     private fun detectLanguage(raw: String): String? {
         val s = raw.lowercase(Locale.ROOT)
+        // Explicit language metadata always takes priority.
+        when {
+            Regex("""\\b(odia|oriya|ori)\\b""").containsMatchIn(s) || s.contains("ଓଡ଼ିଆ") -> return "Odia"
+            Regex("""\\b(bengali|bangla|ben)\\b""").containsMatchIn(s) || s.contains("বাংলা") -> return "Bengali"
+            Regex("""\\b(hindi|hin)\\b""").containsMatchIn(s) || s.contains("हिंदी") -> return "Hindi"
+        }
+
+        // The source M3U currently uses broad genre groups rather than language tags.
+        // Keep only channels whose language is identifiable from their channel ID/name.
+        val odia = listOf("argusnews", "kanaknews", "news18odia", "prameyanews7", "tarangmusic")
+        val bengali = listOf(
+            "akdcalcutta", "dbcnews.bd", "news21bangla", "newslivebangla",
+            "news18bangla", "zee24ghanta", "zillarbarta", "jalshamovies",
+            "moviebangla", "atnmusic.bd"
+        )
+        val hindi = listOf(
+            "hindikhabar", "naxatranewshindi", "aajkikhabar", "abpnews",
+            "bharatsamachar", "cnewsbharat", "ddnews", "firstindianews",
+            "goodnewstoday", "harkhabar", "indiatv", "indianews.in",
+            "news24.in", "newsnation", "news18india", "sudarshannews",
+            "zeenews", "anmolcinema", "b4umovies", "goldmines",
+            "sonyentertainmenttelevision", "starutsavmovies", "shubhcinematv",
+            "b4umusic", "dhoommusic", "musicindia", "yrfmusic",
+            "7xmusic", "steelbirdmusic", "visionbeats", "aastha",
+            "bhakti", "gyandarshan", "ishwarbhakti", "satsang",
+            "totalbhakti", "omshanti"
+        )
         return when {
-            listOf("odia", "oriya", "ori", "ଓଡ଼ିଆ").any { s.contains(it) } -> "Odia"
-            listOf("bengali", "bangla", "ben", "বাংলা").any { s.contains(it) } -> "Bengali"
-            listOf("hindi", "hin", "हिंदी").any { s.contains(it) } -> "Hindi"
+            odia.any { s.contains(it) } -> "Odia"
+            bengali.any { s.contains(it) } -> "Bengali"
+            hindi.any { s.contains(it) } -> "Hindi"
             else -> null
         }
     }
