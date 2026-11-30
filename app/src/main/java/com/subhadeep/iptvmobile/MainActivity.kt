@@ -1,0 +1,333 @@
+package com.subhadeep.iptvmobile
+
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Executors
+
+private const val PLAYLIST_URL = "https://raw.githubusercontent.com/subhadeephazra/India-Global-IPTV/main/master.m3u"
+
+data class Channel(
+    val name: String,
+    val url: String,
+    val group: String,
+    val language: String,
+    val category: String
+)
+
+class MainActivity : Activity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val channels = mutableListOf<Channel>()
+    private var selectedLanguage = "Odia"
+    private var selectedCategory = "All"
+    private var player: ExoPlayer? = null
+    private lateinit var root: LinearLayout
+    private lateinit var channelList: LinearLayout
+    private lateinit var playerView: PlayerView
+    private lateinit var search: EditText
+    private lateinit var status: TextView
+    private lateinit var languageBar: LinearLayout
+    private lateinit var categoryBar: LinearLayout
+
+    private val categories = listOf("All", "News", "Entertainment", "Devotional", "Music")
+    private val languages = listOf("Odia", "Bengali", "Hindi")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(12, 15, 24)
+        window.navigationBarColor = Color.rgb(12, 15, 24)
+        buildScreen()
+        loadPlaylist()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun buildScreen() {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(12, 15, 24))
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(this).apply {
+            text = "IPTV  •  MOBILE"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
+        val refresh = Button(this).apply {
+            text = "Refresh"
+            setOnClickListener { loadPlaylist() }
+        }
+        header.addView(refresh)
+        root.addView(header)
+
+        val subtitle = TextView(this).apply {
+            text = "Odia  •  Bengali  •  Hindi"
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+        }
+        root.addView(subtitle)
+
+        languageBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, dp(8))
+        }
+        root.addView(languageBar)
+
+        categoryBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        root.addView(categoryBar)
+
+        search = EditText(this).apply {
+            hint = "Search channels"
+            singleLine = true
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            setPadding(dp(12), 0, dp(12), 0)
+            setBackgroundColor(Color.rgb(30, 35, 48))
+            addTextChangedListener(SimpleTextWatcher { renderChannels() })
+        }
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(46)))
+
+        status = TextView(this).apply {
+            text = "Loading channels…"
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(8), 0, dp(6))
+        }
+        root.addView(status)
+
+        playerView = PlayerView(this).apply {
+            useController = true
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(-1, dp(220))
+        }
+        root.addView(playerView)
+
+        val scroll = ScrollView(this)
+        channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(channelList)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val footer = TextView(this).apply {
+            text = "Built with ❤️ by Subhadeep Hazra"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(170, 176, 190))
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        root.addView(footer)
+        setContentView(root)
+        renderFilters()
+    }
+
+    private fun renderFilters() {
+        languageBar.removeAllViews()
+        languages.forEach { lang ->
+            languageBar.addView(filterButton(lang, selectedLanguage == lang) {
+                selectedLanguage = lang
+                renderFilters()
+                renderChannels()
+            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
+        }
+        categoryBar.removeAllViews()
+        categories.forEach { category ->
+            categoryBar.addView(filterButton(category, selectedCategory == category) {
+                selectedCategory = category
+                renderFilters()
+                renderChannels()
+            }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) })
+        }
+    }
+
+    private fun filterButton(label: String, active: Boolean, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = if (label.length > 11) 10f else 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setBackgroundColor(if (active) Color.rgb(190, 35, 55) else Color.rgb(39, 45, 60))
+            setOnClickListener { action() }
+            minHeight = 0
+            minimumHeight = 0
+            stateListAnimator = null
+        }
+
+    private fun loadPlaylist() {
+        status.text = "Loading playlist…"
+        worker.execute {
+            try {
+                val connection = (URL(PLAYLIST_URL).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    setRequestProperty("User-Agent", "IPTV-Mobile/1.0")
+                }
+                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                connection.disconnect()
+                val parsed = parseM3u(body)
+                runOnUiThread {
+                    channels.clear()
+                    channels.addAll(parsed)
+                    status.text = if (parsed.isEmpty()) "No matching channels found. Check playlist groups and language labels." else "${parsed.size} channels available"
+                    renderChannels()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    status.text = "Could not load playlist. Check your internet connection and try Refresh."
+                    Toast.makeText(this, error.message ?: "Playlist error", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun parseM3u(text: String): List<Channel> {
+        val result = mutableListOf<Channel>()
+        var name = ""
+        var group = ""
+        var tvgLanguage = ""
+        var nextUrl: String? = null
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (line.startsWith("#EXTINF", true)) {
+                name = line.substringAfterLast(',', "").trim().ifBlank { "Unknown channel" }
+                group = Regex("""group-title=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
+                tvgLanguage = Regex("""tvg-language=["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1).orEmpty()
+                nextUrl = null
+            } else if (line.isNotEmpty() && !line.startsWith("#")) {
+                nextUrl = line
+                val language = detectLanguage("$tvgLanguage $group $name")
+                val category = detectCategory("$group $name")
+                if (language != null && category != null) {
+                    result.add(Channel(name, nextUrl, group, language, category))
+                }
+            }
+        }
+        return result.distinctBy { it.url }
+    }
+
+    private fun detectLanguage(raw: String): String? {
+        val s = raw.lowercase(Locale.ROOT)
+        return when {
+            listOf("odia", "oriya", "ori", "ଓଡ଼ିଆ").any { s.contains(it) } -> "Odia"
+            listOf("bengali", "bangla", "ben", "বাংলা").any { s.contains(it) } -> "Bengali"
+            listOf("hindi", "hin", "हिंदी").any { s.contains(it) } -> "Hindi"
+            else -> null
+        }
+    }
+
+    private fun detectCategory(raw: String): String? {
+        val s = raw.lowercase(Locale.ROOT)
+        return when {
+            listOf("news", "समाचार", "ସମ୍ବାଦ", "খবর").any { s.contains(it) } -> "News"
+            listOf("devotional", "spiritual", "bhakti", "religious", "ଆଧ୍ୟାତ୍ମିକ", "भक्ति").any { s.contains(it) } -> "Devotional"
+            listOf("music", "songs", "song", "radio", "ଗୀତ", "সঙ্গীত").any { s.contains(it) } -> "Music"
+            listOf("entertainment", "general", "movie", "movies", "serial", "entertain").any { s.contains(it) } -> "Entertainment"
+            else -> null
+        }
+    }
+
+    private fun renderChannels() {
+        if (!::channelList.isInitialized) return
+        channelList.removeAllViews()
+        val query = search.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val visible = channels.filter {
+            it.language == selectedLanguage &&
+                (selectedCategory == "All" || it.category == selectedCategory) &&
+                (query.isBlank() || it.name.lowercase(Locale.ROOT).contains(query) || it.group.lowercase(Locale.ROOT).contains(query))
+        }.sortedBy { it.name.lowercase(Locale.ROOT) }
+        status.text = "${visible.size} ${selectedLanguage} channels" + if (selectedCategory == "All") "" else " • $selectedCategory"
+        if (visible.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = "No channels in this filter. Try another category or refresh the playlist."
+                setTextColor(Color.LTGRAY)
+                textSize = 14f
+                setPadding(dp(8), dp(24), dp(8), dp(24))
+            }
+            channelList.addView(empty)
+        }
+        visible.forEach { channel ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setBackgroundColor(Color.rgb(26, 31, 44))
+                setOnClickListener { play(channel) }
+            }
+            val channelName = TextView(this).apply {
+                text = channel.name
+                textSize = 16f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+            }
+            val meta = TextView(this).apply {
+                text = "${channel.category}  •  ${channel.language}"
+                textSize = 12f
+                setTextColor(Color.rgb(174, 181, 196))
+            }
+            item.addView(channelName)
+            item.addView(meta)
+            val params = LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+            channelList.addView(item, params)
+        }
+    }
+
+    private fun play(channel: Channel) {
+        try {
+            if (player == null) {
+                player = ExoPlayer.Builder(this).build()
+                playerView.player = player
+            }
+            playerView.visibility = View.VISIBLE
+            player?.setMediaItem(MediaItem.fromUri(channel.url))
+            player?.prepare()
+            player?.playWhenReady = true
+            status.text = "Now playing: ${channel.name}"
+            playerView.requestFocus()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Unable to play this stream: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        player?.pause()
+    }
+
+    override fun onDestroy() {
+        player?.release()
+        player = null
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+}
+
+private class SimpleTextWatcher(private val onChanged: () -> Unit) : android.text.TextWatcher {
+    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = onChanged()
+    override fun afterTextChanged(s: android.text.Editable?) = Unit
+}
