@@ -3,6 +3,14 @@ package com.subhadeep.iptvmobile
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.pm.ActivityInfo
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -26,7 +34,8 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 
-private const val DEFAULT_PLAYLIST_URL = "https://iptv-org.github.io/iptv/index.m3u"
+private const val DEFAULT_PLAYLIST_URL = "https://raw.githubusercontent.com/subhadeephazra/India-Global-IPTV/main/master.m3u"
+private const val LATEST_RELEASE_API = "https://api.github.com/repos/subhadeephazra/IPTV-Mobile/releases/latest"
 
 data class Channel(
     val name: String,
@@ -55,6 +64,10 @@ class MainActivity : Activity() {
     private lateinit var playerContainer: FrameLayout
     private lateinit var fullscreenButton: Button
     private var isFullscreen = false
+    private var pendingUpdateUrl: String? = null
+    private var pendingUpdateVersion: String? = null
+    private var pendingUpdateNotes: String? = null
+    private var updateDownloadRunning = false
     private lateinit var search: EditText
     private lateinit var status: TextView
     private lateinit var loadingSpinner: ProgressBar
@@ -71,6 +84,7 @@ class MainActivity : Activity() {
         loadPreferences()
         buildScreen()
         loadPlaylist()
+        checkForUpdates(showUpToDate = false)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -328,6 +342,7 @@ class MainActivity : Activity() {
             .setTitle("Playlist & preferences")
             .setView(scroll)
             .setNegativeButton("Cancel", null)
+            .setNeutralButton("Check for updates") { _, _ -> checkForUpdates(showUpToDate = true) }
             .setPositiveButton("Save") { _, _ ->
                 val newUrl = urlInput.text.toString().trim()
                 val newLanguages = languageChecks.filterValues { it.isChecked }.keys
@@ -632,6 +647,160 @@ class MainActivity : Activity() {
         for (index in 0 until childCount) {
             val child = getChildAt(index)
             if (child !== exception) child.visibility = visibility
+        }
+    }
+
+
+    private fun versionParts(value: String): List<Int> =
+        Regex("""\\d+""").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
+
+    private fun isNewerVersion(latest: String, current: String): Boolean {
+        val a = versionParts(latest)
+        val b = versionParts(current)
+        if (a.isEmpty()) return false
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val av = a.getOrElse(i) { 0 }
+            val bv = b.getOrElse(i) { 0 }
+            if (av != bv) return av > bv
+        }
+        return false
+    }
+
+    private fun checkForUpdates(showUpToDate: Boolean) {
+        worker.execute {
+            try {
+                val connection = (URL(LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 12000
+                    readTimeout = 15000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "IPTV-Mobile-Android")
+                }
+                val response = connection.inputStream.bufferedReader().use { it.readText() }
+                connection.disconnect()
+                val release = JSONObject(response)
+                val tag = release.optString("tag_name").removePrefix("v")
+                val current = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+                val assets = release.optJSONArray("assets")
+                var apkUrl: String? = null
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(i) ?: continue
+                        if (asset.optString("name") == "IPTV-Mobile.apk") {
+                            apkUrl = asset.optString("browser_download_url").takeIf { it.startsWith("https://") }
+                            break
+                        }
+                    }
+                }
+                val notes = release.optString("body").take(700)
+                runOnUiThread {
+                    if (apkUrl != null && isNewerVersion(tag, current)) {
+                        pendingUpdateUrl = apkUrl
+                        pendingUpdateVersion = tag
+                        pendingUpdateNotes = notes
+                        showUpdateAvailable(tag, current, notes)
+                    } else if (showUpToDate) {
+                        Toast.makeText(this, "You are using the latest version ($current).", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (_: Exception) {
+                if (showUpToDate) runOnUiThread {
+                    Toast.makeText(this, "Could not check for updates. Please try again.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun showUpdateAvailable(version: String, current: String, notes: String) {
+        val details = "Current version: $current\\nLatest version: $version\\n\\n" +
+            (notes.ifBlank { "A newer version of IPTV Mobile is available." })
+        AlertDialog.Builder(this)
+            .setTitle("IPTV Mobile update available")
+            .setMessage(details)
+            .setPositiveButton("Update Now") { _, _ -> requestUpdateInstallPermissionAndDownload() }
+            .setNegativeButton("Later", null)
+            .show()
+    }
+
+    private fun requestUpdateInstallPermissionAndDownload() {
+        val url = pendingUpdateUrl ?: return
+        val version = pendingUpdateVersion ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Allow IPTV Mobile to install updates, then return to the app.", Toast.LENGTH_LONG).show()
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            startActivity(intent)
+            return
+        }
+        downloadAndInstallUpdate(url, version)
+    }
+
+    private fun downloadAndInstallUpdate(url: String, version: String) {
+        if (updateDownloadRunning) return
+        updateDownloadRunning = true
+        loadingSpinner.visibility = View.VISIBLE
+        loadingProgress.progress = 0
+        loadingLabel.text = "Downloading IPTV Mobile v$version…"
+        worker.execute {
+            try {
+                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15000
+                    readTimeout = 60000
+                    setRequestProperty("User-Agent", "IPTV-Mobile-Android")
+                }
+                val total = connection.contentLengthLong
+                val apkFile = File(cacheDir, "IPTV-Mobile-$version.apk")
+                var downloaded = 0L
+                connection.inputStream.use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            downloaded += count
+                            val percent = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else -1
+                            runOnUiThread {
+                                loadingLabel.text = if (percent >= 0)
+                                    "Downloading IPTV Mobile v$version… $percent%"
+                                else
+                                    "Downloading IPTV Mobile v$version… ${downloaded / 1024} KB"
+                                if (percent >= 0) loadingProgress.progress = percent
+                            }
+                        }
+                    }
+                }
+                connection.disconnect()
+                if (apkFile.length() < 100_000L) throw IllegalStateException("Downloaded APK appears incomplete.")
+                runOnUiThread {
+                    loadingProgress.progress = 100
+                    loadingLabel.text = "IPTV Mobile v$version downloaded — opening installer…"
+                    loadingSpinner.visibility = View.GONE
+                    updateDownloadRunning = false
+                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+                    val installIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                        data = uri
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        putExtra(Intent.EXTRA_RETURN_RESULT, true)
+                    }
+                    startActivity(installIntent)
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    updateDownloadRunning = false
+                    loadingSpinner.visibility = View.GONE
+                    loadingLabel.text = "Update download failed"
+                    Toast.makeText(this, "Update failed: ${error.message ?: "Please try again."}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingUpdateUrl != null && !updateDownloadRunning &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())) {
+            val url = pendingUpdateUrl
+            val version = pendingUpdateVersion
+            if (url != null && version != null) downloadAndInstallUpdate(url, version)
         }
     }
 
