@@ -58,10 +58,10 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.5
-          name: IPTV Mobile v1.0.5
+          tag_name: v1.0.6
+          name: IPTV Mobile v1.0.6
           body: |
-            IPTV Mobile v1.0.5 Android APK.
+            IPTV Mobile v1.0.6 Android APK.
             Install the APK on your Android device. You may need to allow installation from your browser or file manager.
           files: app/build/outputs/apk/debug/IPTV-Mobile.apk
           make_latest: true
