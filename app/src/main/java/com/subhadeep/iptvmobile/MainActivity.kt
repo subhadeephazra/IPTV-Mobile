@@ -103,7 +103,7 @@ class MainActivity : Activity() {
 
         search = EditText(this).apply {
             hint = "Search channels"
-            singleLine = true
+            setSingleLine(true)
             textSize = 15f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
