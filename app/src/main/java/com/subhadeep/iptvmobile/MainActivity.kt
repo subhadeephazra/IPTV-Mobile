@@ -14,6 +14,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.HorizontalScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.MediaItem
@@ -39,8 +40,8 @@ class MainActivity : Activity() {
     private val channels = mutableListOf<Channel>()
     private var selectedLanguage = "Odia"
     private var selectedCategory = "All"
-    private val selectedLanguages = linkedSetOf("Odia", "Bengali", "Hindi")
-    private val selectedCategories = linkedSetOf("News", "Entertainment", "Devotional", "Music", "Cartoons", "Other")
+    private val selectedLanguages = linkedSetOf<String>()
+    private val selectedCategories = linkedSetOf<String>()
     private val availableLanguages = mutableListOf<String>()
     private val availableCategories = mutableListOf<String>()
     private var hasSavedLanguageSelection = false
@@ -110,15 +111,25 @@ class MainActivity : Activity() {
 
         languageBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(12), 0, dp(8))
+            setPadding(0, dp(2), 0, dp(2))
         }
-        root.addView(languageBar)
+        val languageScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            addView(languageBar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(languageScroll, LinearLayout.LayoutParams(-1, dp(58)))
 
         categoryBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, dp(2), 0, dp(2))
         }
-        root.addView(categoryBar)
+        val categoryScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            addView(categoryBar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(categoryScroll, LinearLayout.LayoutParams(-1, dp(52)))
 
         search = EditText(this).apply {
             hint = "Search channels"
@@ -191,7 +202,9 @@ class MainActivity : Activity() {
                 saveCurrentFilters()
                 renderFilters()
                 renderChannels()
-            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).apply {
+                marginEnd = dp(8)
+            })
         }
         categoryBar.removeAllViews()
         (listOf("All") + availableCategories.filter { selectedCategories.contains(it) }).forEach { category ->
@@ -200,7 +213,9 @@ class MainActivity : Activity() {
                 saveCurrentFilters()
                 renderFilters()
                 renderChannels()
-            }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply {
+                marginEnd = dp(6)
+            })
         }
     }
 
@@ -329,15 +344,25 @@ class MainActivity : Activity() {
                     availableLanguages.addAll(parsed.map { it.language }.distinct().sortedBy { it.lowercase(Locale.ROOT) })
                     availableCategories.clear()
                     availableCategories.addAll(parsed.map { it.category }.distinct().sortedBy { it.lowercase(Locale.ROOT) })
-                    if (!hasSavedLanguageSelection) selectedLanguages.addAll(availableLanguages)
-                    if (!hasSavedCategorySelection) selectedCategories.addAll(availableCategories)
+                    if (!hasSavedLanguageSelection) {
+                        val defaultLanguageNames = setOf("Odia", "Bengali", "Hindi")
+                        selectedLanguages.clear()
+                        selectedLanguages.addAll(availableLanguages.filter { it in defaultLanguageNames })
+                    }
+                    if (!hasSavedCategorySelection) {
+                        val preferredCategories = listOf("News", "Entertainment", "Devotional", "Music")
+                        val preferredMatches = preferredCategories.mapNotNull { preferred ->
+                            availableCategories.firstOrNull { it.equals(preferred, ignoreCase = true) }
+                        }
+                        selectedCategories.clear()
+                        selectedCategories.addAll(if (preferredMatches.isNotEmpty()) preferredMatches else availableCategories.take(4))
+                    }
                     selectedLanguages.retainAll(availableLanguages.toSet())
                     selectedCategories.retainAll(availableCategories.toSet())
-                    if (selectedLanguages.isEmpty() && availableLanguages.isNotEmpty()) selectedLanguages.addAll(availableLanguages)
-                    if (!availableLanguages.contains(selectedLanguage)) selectedLanguage = selectedLanguages.firstOrNull() ?: availableLanguages.firstOrNull().orEmpty()
+                    if (!selectedLanguages.contains(selectedLanguage)) selectedLanguage = selectedLanguages.firstOrNull() ?: ""
                     if (selectedCategory != "All" && !availableCategories.contains(selectedCategory)) selectedCategory = "All"
                     renderFilters()
-                    status.text = if (parsed.isEmpty()) "No matching channels found. Check playlist groups and language labels." else "${parsed.size} channels available"
+                    status.text = if (parsed.isEmpty()) "No channels found. Check playlist URL." else "${parsed.size} channels loaded • choose languages/categories in Settings"
                     renderChannels()
                 }
             } catch (error: Exception) {
