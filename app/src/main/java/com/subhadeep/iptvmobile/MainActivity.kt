@@ -14,6 +14,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.ProgressBar
 import android.widget.HorizontalScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -56,6 +57,9 @@ class MainActivity : Activity() {
     private var isFullscreen = false
     private lateinit var search: EditText
     private lateinit var status: TextView
+    private lateinit var loadingSpinner: ProgressBar
+    private lateinit var loadingProgress: ProgressBar
+    private lateinit var loadingLabel: TextView
     private lateinit var languageBar: LinearLayout
     private lateinit var categoryBar: LinearLayout
 
@@ -144,12 +148,45 @@ class MainActivity : Activity() {
         root.addView(search, LinearLayout.LayoutParams(-1, dp(46)))
 
         status = TextView(this).apply {
-            text = "Loading channels…"
+            text = "Ready to load channels"
             textSize = 12f
             setTextColor(Color.LTGRAY)
-            setPadding(0, dp(8), 0, dp(6))
+            setPadding(0, dp(8), 0, dp(4))
         }
         root.addView(status)
+
+        val loadingRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(8))
+        }
+        loadingSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        loadingRow.addView(loadingSpinner, LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+            marginEnd = dp(10)
+        })
+        val progressColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        loadingLabel = TextView(this).apply {
+            text = "Refreshing playlist…"
+            textSize = 11f
+            setTextColor(Color.LTGRAY)
+        }
+        progressColumn.addView(loadingLabel)
+        loadingProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(190, 35, 55))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(48, 54, 68))
+        }
+        progressColumn.addView(loadingProgress, LinearLayout.LayoutParams(-1, dp(6)).apply {
+            topMargin = dp(5)
+        })
+        loadingRow.addView(progressColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(loadingRow, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         playerContainer = FrameLayout(this).apply {
             visibility = View.GONE
@@ -326,7 +363,12 @@ class MainActivity : Activity() {
     }
 
     private fun loadPlaylist() {
-        status.text = "Loading playlist…"
+        runOnUiThread {
+            status.text = "Refreshing playlist…"
+            loadingLabel.text = "Connecting to playlist…"
+            loadingSpinner.visibility = View.VISIBLE
+            loadingProgress.progress = 0
+        }
         worker.execute {
             try {
                 val connection = (URL(playlistUrl).openConnection() as HttpURLConnection).apply {
@@ -334,10 +376,36 @@ class MainActivity : Activity() {
                     readTimeout = 60000
                     setRequestProperty("User-Agent", "IPTV-Mobile/1.0")
                 }
-                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                connection.connect()
+                val totalBytes = connection.contentLengthLong
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var downloaded = 0L
+                connection.inputStream.use { input ->
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        downloaded += count
+                        if (totalBytes > 0L) {
+                            val percent = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                            runOnUiThread {
+                                loadingLabel.text = "Downloading playlist… $percent%"
+                                loadingProgress.progress = percent
+                            }
+                        } else {
+                            runOnUiThread { loadingLabel.text = "Downloading playlist… " + (downloaded / 1024) + " KB" }
+                        }
+                    }
+                }
                 connection.disconnect()
+                runOnUiThread { loadingLabel.text = "Processing channels…" }
+                val body = output.toString(Charsets.UTF_8.name())
                 val parsed = parseM3u(body)
                 runOnUiThread {
+                    loadingProgress.progress = 100
+                    loadingLabel.text = "100% complete"
+                    loadingSpinner.visibility = View.GONE
                     channels.clear()
                     channels.addAll(parsed)
                     availableLanguages.clear()
@@ -367,6 +435,8 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
+                    loadingSpinner.visibility = View.GONE
+                    loadingLabel.text = "Refresh failed"
                     status.text = "Could not load playlist. Check your internet connection and try Refresh."
                     Toast.makeText(this, error.message ?: "Playlist error", Toast.LENGTH_LONG).show()
                 }
