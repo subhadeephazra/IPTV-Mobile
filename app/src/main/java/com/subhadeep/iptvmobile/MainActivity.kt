@@ -24,7 +24,7 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 
-private const val DEFAULT_PLAYLIST_URL = "https://raw.githubusercontent.com/subhadeephazra/India-Global-IPTV/main/master.m3u"
+private const val DEFAULT_PLAYLIST_URL = "https://iptv-org.github.io/iptv/index.m3u"
 
 data class Channel(
     val name: String,
@@ -316,7 +316,7 @@ class MainActivity : Activity() {
             try {
                 val connection = (URL(playlistUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15000
-                    readTimeout = 20000
+                    readTimeout = 60000
                     setRequestProperty("User-Agent", "IPTV-Mobile/1.0")
                 }
                 val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -373,6 +373,19 @@ class MainActivity : Activity() {
         return result.distinctBy { it.url }
     }
 
+    // Built-in channel-specific overrides for channels whose playlist metadata is missing or incorrect.
+    // Matching is case-insensitive against the channel/group/tvg-id text.
+    private val channelLanguageOverrides = listOf(
+        "prameya news7" to "Odia", "prameya news" to "Odia", "kanak news" to "Odia",
+        "otv" to "Odia", "argus news" to "Odia", "kalinga tv" to "Odia",
+        "nandighosha tv" to "Odia", "news18 odia" to "Odia", "zee odisha" to "Odia",
+        "zee bangla" to "Bengali", "abp ananda" to "Bengali", "star jalsha" to "Bengali",
+        "colors bangla" to "Bengali", "news18 bangla" to "Bengali", "aakash aath" to "Bengali",
+        "aaj tak" to "Hindi", "abp news" to "Hindi", "zee news" to "Hindi",
+        "india tv" to "Hindi", "ndtv india" to "Hindi", "news18 india" to "Hindi",
+        "sahara samay" to "Hindi", "bharat 24" to "Hindi"
+    )
+
     private fun detectLanguage(metadata: String, fallbackText: String): String {
         val explicit = metadata.trim()
         if (explicit.isNotBlank()) {
@@ -401,6 +414,8 @@ class MainActivity : Activity() {
             }
         }
         val s = fallbackText.lowercase(Locale.ROOT)
+        channelLanguageOverrides.firstOrNull { (channelKey, _) -> s.contains(channelKey) }
+            ?.let { return it.second }
         when {
             Regex("""\b(odia|oriya|ori)\b""").containsMatchIn(s) || s.contains("ଓଡ଼ିଆ") -> return "Odia"
             Regex("""\b(bengali|bangla|ben)\b""").containsMatchIn(s) || s.contains("বাংলা") -> return "Bengali"
