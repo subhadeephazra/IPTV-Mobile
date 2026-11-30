@@ -186,6 +186,7 @@ class MainActivity : Activity() {
         languages.filter { selectedLanguages.contains(it) }.forEach { lang ->
             languageBar.addView(filterButton(lang, selectedLanguage == lang) {
                 selectedLanguage = lang
+                saveCurrentFilters()
                 renderFilters()
                 renderChannels()
             }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
@@ -194,6 +195,7 @@ class MainActivity : Activity() {
         (listOf("All") + categories.filter { selectedCategories.contains(it) }).forEach { category ->
             categoryBar.addView(filterButton(category, selectedCategory == category) {
                 selectedCategory = category
+                saveCurrentFilters()
                 renderFilters()
                 renderChannels()
             }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(4) })
@@ -214,9 +216,19 @@ class MainActivity : Activity() {
         }
 
 
+
+    private fun saveCurrentFilters() {
+        getSharedPreferences("iptv_mobile_settings", MODE_PRIVATE).edit()
+            .putString("current_language", selectedLanguage)
+            .putString("current_category", selectedCategory)
+            .apply()
+    }
+
     private fun loadPreferences() {
         val prefs = getSharedPreferences("iptv_mobile_settings", MODE_PRIVATE)
         playlistUrl = prefs.getString("playlist_url", DEFAULT_PLAYLIST_URL) ?: DEFAULT_PLAYLIST_URL
+        selectedLanguage = prefs.getString("current_language", "Odia") ?: "Odia"
+        selectedCategory = prefs.getString("current_category", "All") ?: "All"
         selectedLanguages.clear()
         selectedLanguages.addAll(prefs.getStringSet("selected_languages", setOf("Odia", "Bengali", "Hindi")) ?: setOf("Odia", "Bengali", "Hindi"))
         selectedCategories.clear()
@@ -224,6 +236,7 @@ class MainActivity : Activity() {
         if (selectedLanguages.isEmpty()) selectedLanguages.add("Odia")
         if (selectedCategories.isEmpty()) selectedCategories.addAll(categories)
         if (!selectedLanguages.contains(selectedLanguage)) selectedLanguage = selectedLanguages.first()
+        if (selectedCategory != "All" && !selectedCategories.contains(selectedCategory)) selectedCategory = "All"
     }
 
     private fun showSettings() {
@@ -281,6 +294,7 @@ class MainActivity : Activity() {
                 selectedCategories.addAll(newCategories)
                 if (!selectedLanguages.contains(selectedLanguage)) selectedLanguage = selectedLanguages.first()
                 selectedCategory = "All"
+                saveCurrentFilters()
                 getSharedPreferences("iptv_mobile_settings", MODE_PRIVATE).edit()
                     .putString("playlist_url", playlistUrl)
                     .putStringSet("selected_languages", selectedLanguages.toSet())
