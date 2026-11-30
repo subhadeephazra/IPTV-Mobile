@@ -387,6 +387,9 @@ class MainActivity : Activity() {
     )
 
     private fun detectLanguage(metadata: String, fallbackText: String): String {
+        val s = fallbackText.lowercase(Locale.ROOT)
+        channelLanguageOverrides.firstOrNull { (channelKey, _) -> s.contains(channelKey) }
+            ?.let { return it.second }
         val explicit = metadata.trim()
         if (explicit.isNotBlank()) {
             val label = explicit.split(Regex("[,;/|]")).first().trim().lowercase(Locale.ROOT)
@@ -413,9 +416,6 @@ class MainActivity : Activity() {
                     .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
             }
         }
-        val s = fallbackText.lowercase(Locale.ROOT)
-        channelLanguageOverrides.firstOrNull { (channelKey, _) -> s.contains(channelKey) }
-            ?.let { return it.second }
         when {
             Regex("""\b(odia|oriya|ori)\b""").containsMatchIn(s) || s.contains("ଓଡ଼ିଆ") -> return "Odia"
             Regex("""\b(bengali|bangla|ben)\b""").containsMatchIn(s) || s.contains("বাংলা") -> return "Bengali"
